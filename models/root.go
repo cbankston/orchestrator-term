@@ -20,6 +20,10 @@ type EditorFinishedMsg struct {
 	Err error
 }
 
+type LaunchAgentFormSubmittedMsg struct {
+	FormData LaunchAgentFormData
+}
+
 type RootModel struct {
 	CurrentView         string
 	CommandMode         *CommandModeModel
@@ -137,11 +141,23 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var cmd tea.Cmd
 			m.SessionsView, cmd = m.SessionsView.Update(msg)
 			if m.SessionsView.OpenModal {
-				// Load repos and open modal
+				// Load repos, modes, and subagents, then open modal
 				repos := LoadRepositories()
-				m.LaunchAgentModalView.Repos = repos
-				m.LaunchAgentModalView.SelectedIndex = 0
+				modes := []string{"agent", "ask", "edit"}
+				subagents := []string{"agent-1", "agent-2", "agent-3"}
+
+				m.LaunchAgentModalView.RepoModal.Repos = repos
+				m.LaunchAgentModalView.RepoModal.Title = "Select Repository"
+				m.LaunchAgentModalView.ModeModal.Modes = modes
+				m.LaunchAgentModalView.ModeModal.Title = "Select Mode"
+				m.LaunchAgentModalView.SubagentModal.Subagents = subagents
+				m.LaunchAgentModalView.SubagentModal.Title = "Select Subagent"
+
 				m.LaunchAgentModalView.Title = fmt.Sprintf("Launch Agent for %s", m.SessionsView.Sessions[m.SessionsView.SelectedIndex])
+				m.LaunchAgentModalView.SelectedFieldIndex = 0
+				m.LaunchAgentModalView.WorktreeInput = ""
+				m.LaunchAgentModalView.FormData = LaunchAgentFormData{}
+
 				m.CurrentView = ViewModal
 				m.SessionsView.OpenModal = false
 			}
@@ -154,12 +170,19 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case ViewModal:
 			var cmd tea.Cmd
 			m.LaunchAgentModalView, cmd = m.LaunchAgentModalView.Update(msg)
-			if m.LaunchAgentModalView.SelectedRepo != "" {
-				fmt.Printf("Launching agent with session=%s and repo=%s\n",
+
+			// Check if form was submitted
+			selectedField := m.LaunchAgentModalView.getSelectedField()
+			if msg.String() == "enter" && selectedField == "ok" {
+				fmt.Printf("Launching agent with session=%s, worktree=%s, mode=%s, repo=%s, subagent=%s\n",
 					m.SessionsView.Sessions[m.SessionsView.SelectedIndex],
-					m.LaunchAgentModalView.SelectedRepo)
+					m.LaunchAgentModalView.FormData.WorktreeName,
+					m.LaunchAgentModalView.FormData.Mode,
+					m.LaunchAgentModalView.FormData.Repo,
+					m.LaunchAgentModalView.FormData.Subagent)
 				m.CurrentView = ViewSessions
-				m.LaunchAgentModalView.SelectedRepo = ""
+			} else if msg.String() == "enter" && selectedField == "cancel" {
+				m.CurrentView = ViewSessions
 			}
 			return m, cmd
 		}
@@ -227,7 +250,7 @@ func (m RootModel) getSelectedIndex() int {
 	case ViewSessions:
 		return m.SessionsView.SelectedIndex
 	case ViewModal:
-		return m.LaunchAgentModalView.SelectedIndex
+		return m.LaunchAgentModalView.SelectedFieldIndex
 	}
 	return 0
 }
