@@ -1,0 +1,249 @@
+package models
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+const (
+	ViewTasks    = "tasks"
+	ViewSessions = "sessions"
+	ViewHelp     = "help"
+	ViewModal    = "modal"
+)
+
+type EditorFinishedMsg struct {
+	Err error
+}
+
+type RootModel struct {
+	CurrentView         string
+	CommandMode         *CommandModeModel
+	TasksView           *TasksModel
+	SessionsView        *SessionsModel
+	HelpView            *HelpModel
+	LaunchAgentModalView *LaunchAgentModal
+	Width               int
+	Height              int
+	InCommandMode       bool
+}
+
+func NewRootModel() RootModel {
+	width, height := 80, 24 // Default size, will be updated by tea.WindowSizeMsg
+
+	return RootModel{
+		CurrentView:         ViewTasks,
+		CommandMode:         NewCommandMode(width, height),
+		TasksView:           NewTasksModel(width, height),
+		SessionsView:        NewSessionsModel(width, height),
+		HelpView:            NewHelpModel(width, height),
+		LaunchAgentModalView: NewLaunchAgentModal(width, height),
+		Width:               width,
+		Height:              height,
+		InCommandMode:       false,
+	}
+}
+
+func (m RootModel) Init() tea.Cmd {
+	return nil
+}
+
+func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.Width = msg.Width
+		m.Height = msg.Height
+		// Update all submodels with new size
+		m.CommandMode.Width = msg.Width
+		m.CommandMode.Height = msg.Height
+		m.TasksView.Width = msg.Width
+		m.TasksView.Height = msg.Height
+		m.SessionsView.Width = msg.Width
+		m.SessionsView.Height = msg.Height
+		m.HelpView.Width = msg.Width
+		m.HelpView.Height = msg.Height
+		m.LaunchAgentModalView.Width = msg.Width
+		m.LaunchAgentModalView.Height = msg.Height
+		return m, nil
+
+	case tea.KeyMsg:
+		switch msg.String() {
+		case "ctrl+c":
+			return m, tea.Quit
+
+		case ":":
+			if !m.InCommandMode && m.CurrentView != ViewModal {
+				m.InCommandMode = true
+				m.CommandMode.Buffer = ""
+				return m, nil
+			}
+
+		case "esc":
+			if m.InCommandMode {
+				m.InCommandMode = false
+				return m, nil
+			}
+			if m.CurrentView == ViewModal {
+				m.CurrentView = ViewSessions
+				return m, nil
+			}
+			if m.CurrentView == ViewSessions {
+				m.CurrentView = ViewTasks
+				return m, nil
+			}
+			if m.CurrentView == ViewHelp {
+				m.CurrentView = ViewTasks
+				return m, nil
+			}
+
+		case "?":
+			if !m.InCommandMode && m.CurrentView != ViewModal {
+				m.CurrentView = ViewHelp
+				return m, nil
+			}
+		}
+
+		// Route to appropriate submodel
+		if m.InCommandMode {
+			var cmd tea.Cmd
+			m.CommandMode, cmd = m.CommandMode.Update(msg)
+			if m.CommandMode.Entered {
+				// Process command
+				m = m.processCommand(m.CommandMode.Buffer)
+				m.InCommandMode = false
+				m.CommandMode.Buffer = ""
+				m.CommandMode.Entered = false
+			}
+			return m, cmd
+		}
+
+		switch m.CurrentView {
+		case ViewTasks:
+			var cmd tea.Cmd
+			m.TasksView, cmd = m.TasksView.Update(msg)
+			if m.TasksView.Selected {
+				task := m.TasksView.Tasks[m.TasksView.SelectedIndex]
+				m.CurrentView = ViewSessions
+				m.SessionsView.LoadForTask(task)
+				m.TasksView.Selected = false
+			}
+			return m, cmd
+
+		case ViewSessions:
+			var cmd tea.Cmd
+			m.SessionsView, cmd = m.SessionsView.Update(msg)
+			if m.SessionsView.OpenModal {
+				// Load repos and open modal
+				repos := LoadRepositories()
+				m.LaunchAgentModalView.Repos = repos
+				m.LaunchAgentModalView.SelectedIndex = 0
+				m.LaunchAgentModalView.Title = fmt.Sprintf("Launch Agent for %s", m.SessionsView.Sessions[m.SessionsView.SelectedIndex])
+				m.CurrentView = ViewModal
+				m.SessionsView.OpenModal = false
+			}
+			return m, cmd
+
+		case ViewHelp:
+			m.HelpView, _ = m.HelpView.Update(msg)
+			return m, nil
+
+		case ViewModal:
+			var cmd tea.Cmd
+			m.LaunchAgentModalView, cmd = m.LaunchAgentModalView.Update(msg)
+			if m.LaunchAgentModalView.SelectedRepo != "" {
+				fmt.Printf("Launching agent with session=%s and repo=%s\n",
+					m.SessionsView.Sessions[m.SessionsView.SelectedIndex],
+					m.LaunchAgentModalView.SelectedRepo)
+				m.CurrentView = ViewSessions
+				m.LaunchAgentModalView.SelectedRepo = ""
+			}
+			return m, cmd
+		}
+
+	case EditorFinishedMsg:
+		// Editor completed, just redraw
+		return m, nil
+	}
+
+	return m, nil
+}
+
+func (m RootModel) View() string {
+	if m.Width == 0 {
+		return "Loading..."
+	}
+
+	var content string
+
+	if m.InCommandMode {
+		content = m.CommandMode.View()
+	} else {
+		switch m.CurrentView {
+		case ViewTasks:
+			content = m.TasksView.View()
+		case ViewSessions:
+			content = m.SessionsView.View()
+		case ViewHelp:
+			content = m.HelpView.View()
+		case ViewModal:
+			content = m.LaunchAgentModalView.View()
+		}
+	}
+
+	header := TitleStyle.Render("ORCHESTRATOR TERM")
+	footer := m.renderFooter()
+
+	height := m.Height - lipgloss.Height(header) - lipgloss.Height(footer) - 2
+	contentBox := BorderStyle.Height(height).Render(content)
+
+	return DocStyle.Render(lipgloss.JoinVertical(
+		lipgloss.Left,
+		header,
+		contentBox,
+		footer,
+	))
+}
+
+func (m RootModel) renderFooter() string {
+	var status string
+	if m.CurrentView == ViewSessions && len(m.SessionsView.Sessions) > 0 {
+		status = fmt.Sprintf("View: %s (%s) | Selected: %d | Commands: :tasks :sessions :quit ?",
+			m.CurrentView, m.SessionsView.SelectedTask, m.SessionsView.SelectedIndex)
+	} else {
+		status = fmt.Sprintf("View: %s | Selected: %d | Commands: :tasks :sessions :quit ?",
+			m.CurrentView, m.getSelectedIndex())
+	}
+	return ItemStyle.Render(status)
+}
+
+func (m RootModel) getSelectedIndex() int {
+	switch m.CurrentView {
+	case ViewTasks:
+		return m.TasksView.SelectedIndex
+	case ViewSessions:
+		return m.SessionsView.SelectedIndex
+	case ViewModal:
+		return m.LaunchAgentModalView.SelectedIndex
+	}
+	return 0
+}
+
+func (m RootModel) processCommand(cmd string) RootModel {
+	cmd = strings.ToLower(strings.TrimSpace(cmd))
+
+	switch cmd {
+	case "tasks":
+		m.CurrentView = ViewTasks
+		m.TasksView.LoadTasks()
+	case "sessions":
+		m.CurrentView = ViewSessions
+	case "quit":
+		os.Exit(0)
+	}
+
+	return m
+}
