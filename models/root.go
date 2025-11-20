@@ -16,6 +16,7 @@ const (
 	ViewHelp        = "help"
 	ViewModal       = "modal"
 	ViewCopyFileModal = "copy-file-modal"
+	ViewDeleteConfirm = "delete-confirm-modal"
 )
 
 type EditorFinishedMsg struct {
@@ -28,21 +29,27 @@ type FileCopiedMsg struct {
 	Err           error
 }
 
+type FileDeletedMsg struct {
+	FileName string
+	Err      error
+}
+
 type LaunchAgentFormSubmittedMsg struct {
 	FormData LaunchAgentFormData
 }
 
 type RootModel struct {
-	CurrentView          string
-	CommandMode          *CommandModeModel
-	TasksView            *TasksModel
-	SessionsView         *SessionsModel
-	HelpView             *HelpModel
-	LaunchAgentModalView *LaunchAgentModal
-	CopyFileModalView    *CopyFileModal
-	Width                int
-	Height               int
-	InCommandMode        bool
+	CurrentView           string
+	CommandMode           *CommandModeModel
+	TasksView             *TasksModel
+	SessionsView          *SessionsModel
+	HelpView              *HelpModel
+	LaunchAgentModalView  *LaunchAgentModal
+	CopyFileModalView     *CopyFileModal
+	DeleteConfirmModal    *DeleteConfirmationModal
+	Width                 int
+	Height                int
+	InCommandMode         bool
 }
 
 func NewRootModel() RootModel {
@@ -56,6 +63,7 @@ func NewRootModel() RootModel {
 		HelpView:             NewHelpModel(width, height),
 		LaunchAgentModalView: NewLaunchAgentModal(width, height),
 		CopyFileModalView:    NewCopyFileModal(width, height),
+		DeleteConfirmModal:   NewDeleteConfirmationModal(width, height),
 		Width:                width,
 		Height:               height,
 		InCommandMode:        false,
@@ -84,6 +92,8 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.LaunchAgentModalView.Height = msg.Height
 		m.CopyFileModalView.Width = msg.Width
 		m.CopyFileModalView.Height = msg.Height
+		m.DeleteConfirmModal.Width = msg.Width
+		m.DeleteConfirmModal.Height = msg.Height
 		return m, nil
 
 	case tea.KeyMsg:
@@ -179,6 +189,12 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.CurrentView = ViewCopyFileModal
 				m.SessionsView.OpenCopyFileModal = false
 			}
+			if m.SessionsView.OpenDeleteConfirm {
+				// Open delete confirmation modal
+				m.DeleteConfirmModal.SetFile(m.SessionsView.SelectedTask, m.SessionsView.Sessions[m.SessionsView.SelectedIndex])
+				m.CurrentView = ViewDeleteConfirm
+				m.SessionsView.OpenDeleteConfirm = false
+			}
 			return m, cmd
 
 		case ViewHelp:
@@ -201,6 +217,22 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.CurrentView = ViewSessions
 				m.CopyFileModalView.Cancelled = false
 				m.CopyFileModalView.Input = ""
+			}
+			return m, cmd
+
+		case ViewDeleteConfirm:
+			var cmd tea.Cmd
+			m.DeleteConfirmModal, cmd = m.DeleteConfirmModal.Update(msg)
+			if m.DeleteConfirmModal.Confirmed {
+				// Delete the file
+				cmd = DeleteFileCmd(m.DeleteConfirmModal.TaskName, m.DeleteConfirmModal.FileName)
+				m.CurrentView = ViewSessions
+				m.DeleteConfirmModal.Confirmed = false
+				return m, cmd
+			} else if m.DeleteConfirmModal.Cancelled {
+				// Cancel and go back to sessions view
+				m.CurrentView = ViewSessions
+				m.DeleteConfirmModal.Cancelled = false
 			}
 			return m, cmd
 
@@ -244,6 +276,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Copy completed, reload the sessions list
 		m.SessionsView.LoadForTask(m.TasksView.Tasks[m.TasksView.SelectedIndex])
 		return m, nil
+
+	case FileDeletedMsg:
+		// Delete completed, reload the sessions list
+		m.SessionsView.LoadForTask(m.TasksView.Tasks[m.TasksView.SelectedIndex])
+		return m, nil
 	}
 
 	return m, nil
@@ -268,6 +305,8 @@ func (m RootModel) View() string {
 			content = m.HelpView.View()
 		case ViewCopyFileModal:
 			content = m.CopyFileModalView.View()
+		case ViewDeleteConfirm:
+			content = m.DeleteConfirmModal.View()
 		case ViewModal:
 			content = m.LaunchAgentModalView.View()
 		}

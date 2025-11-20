@@ -7,13 +7,14 @@ import (
 )
 
 type SessionsModel struct {
-	Sessions           []string
-	SelectedIndex      int
-	SelectedTask       string
-	OpenModal          bool
-	OpenCopyFileModal  bool
-	Width              int
-	Height             int
+	Sessions              []string
+	SelectedIndex         int
+	SelectedTask          string
+	OpenModal             bool
+	OpenCopyFileModal     bool
+	OpenDeleteConfirm     bool
+	Width                 int
+	Height                int
 }
 
 func NewSessionsModel(width, height int) *SessionsModel {
@@ -52,6 +53,10 @@ func (m *SessionsModel) Update(msg tea.Msg) (*SessionsModel, tea.Cmd) {
 		case "c":
 			if len(m.Sessions) > 0 {
 				m.OpenCopyFileModal = true
+			}
+		case "d":
+			if len(m.Sessions) > 0 {
+				m.OpenDeleteConfirm = true
 			}
 		}
 	}

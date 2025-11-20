@@ -124,3 +124,15 @@ func CopyFileCmd(taskName, sourceFileName, newFileName string) tea.Cmd {
 		return FileCopiedMsg{SourceFile: sourceFileName, DestFile: newFileName, Err: err}
 	}
 }
+
+func DeleteFileCmd(taskName, fileName string) tea.Cmd {
+	return func() tea.Msg {
+		// Build the full path
+		taskDir := strings.TrimSuffix(taskName, ".md")
+		filePath := filepath.Join("./sessions", taskDir, fileName)
+
+		// Delete the file
+		err := os.Remove(filePath)
+		return FileDeletedMsg{FileName: fileName, Err: err}
+	}
+}
