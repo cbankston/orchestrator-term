@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 type SessionsModel struct {
@@ -68,6 +69,7 @@ func (m SessionsModel) View() string {
 		return ItemStyle.Render("(no sessions)")
 	}
 
+	// Left panel - session list
 	var lines []string
 	for i, session := range m.Sessions {
 		line := ItemStyle.Render("  " + session)
@@ -76,5 +78,47 @@ func (m SessionsModel) View() string {
 		}
 		lines = append(lines, line)
 	}
-	return strings.Join(lines, "\n")
+	leftPanel := strings.Join(lines, "\n")
+
+	// Right panel - file content preview
+	var rightPanel string
+	if len(m.Sessions) > 0 {
+		selectedSession := m.Sessions[m.SelectedIndex]
+		content := ReadSessionFile(m.SelectedTask, selectedSession)
+		
+		// Limit content to reasonable preview size (max 12 lines)
+		lines := strings.Split(content, "\n")
+		maxLines := 12
+		if len(lines) > maxLines {
+			lines = lines[:maxLines]
+			content = strings.Join(lines, "\n") + "\n... (truncated)"
+		}
+		
+		// Style the preview with a border
+		previewStyle := lipgloss.NewStyle().
+			Foreground(lipgloss.Color("244")).
+			PaddingLeft(1).
+			PaddingRight(1)
+		
+		rightPanel = previewStyle.Render(content)
+	}
+
+	// Combine left and right panels
+	leftPanelWidth := 30
+	rightPanelWidth := m.Width - leftPanelWidth - 4 // Account for padding
+
+	if rightPanelWidth < 10 {
+		// If width is too small, just show the list
+		return lipgloss.NewStyle().Render(leftPanel)
+	}
+
+	leftStyled := lipgloss.NewStyle().
+		Width(leftPanelWidth).
+		Render(leftPanel)
+
+	rightStyled := lipgloss.NewStyle().
+		Width(rightPanelWidth).
+		Render(rightPanel)
+
+	return lipgloss.JoinHorizontal(lipgloss.Top, leftStyled, rightStyled)
 }

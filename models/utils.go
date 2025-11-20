@@ -136,3 +136,22 @@ func DeleteFileCmd(taskName, fileName string) tea.Cmd {
 		return FileDeletedMsg{FileName: fileName, Err: err}
 	}
 }
+
+func ReadTaskFile(taskName string) string {
+	filePath := filepath.Join("./tasks", taskName)
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		return "(error reading file)"
+	}
+	return string(content)
+}
+
+func ReadSessionFile(taskName, fileName string) string {
+	taskDir := strings.TrimSuffix(taskName, ".md")
+	filePath := filepath.Join("./sessions", taskDir, fileName)
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		return "(error reading file)"
+	}
+	return string(content)
+}
