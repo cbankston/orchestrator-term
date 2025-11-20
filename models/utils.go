@@ -1,6 +1,7 @@
 package models
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,4 +96,31 @@ func EditFileCmd(taskName, fileName string) tea.Cmd {
 	return tea.ExecProcess(c, func(err error) tea.Msg {
 		return EditorFinishedMsg{Err: err}
 	})
+}
+
+func CopyFileCmd(taskName, sourceFileName, newFileName string) tea.Cmd {
+	return func() tea.Msg {
+		// Build the full paths
+		taskDir := strings.TrimSuffix(taskName, ".md")
+		sourcePath := filepath.Join("./sessions", taskDir, sourceFileName)
+		destPath := filepath.Join("./sessions", taskDir, newFileName)
+
+		// Open source file
+		src, err := os.Open(sourcePath)
+		if err != nil {
+			return FileCopiedMsg{SourceFile: sourceFileName, DestFile: newFileName, Err: err}
+		}
+		defer src.Close()
+
+		// Create destination file
+		dst, err := os.Create(destPath)
+		if err != nil {
+			return FileCopiedMsg{SourceFile: sourceFileName, DestFile: newFileName, Err: err}
+		}
+		defer dst.Close()
+
+		// Copy file contents
+		_, err = io.Copy(dst, src)
+		return FileCopiedMsg{SourceFile: sourceFileName, DestFile: newFileName, Err: err}
+	}
 }

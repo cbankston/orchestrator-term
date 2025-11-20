@@ -11,14 +11,21 @@ import (
 )
 
 const (
-	ViewTasks    = "tasks"
-	ViewSessions = "sessions"
-	ViewHelp     = "help"
-	ViewModal    = "modal"
+	ViewTasks       = "tasks"
+	ViewSessions    = "sessions"
+	ViewHelp        = "help"
+	ViewModal       = "modal"
+	ViewCopyFileModal = "copy-file-modal"
 )
 
 type EditorFinishedMsg struct {
 	Err error
+}
+
+type FileCopiedMsg struct {
+	SourceFile    string
+	DestFile      string
+	Err           error
 }
 
 type LaunchAgentFormSubmittedMsg struct {
@@ -26,30 +33,32 @@ type LaunchAgentFormSubmittedMsg struct {
 }
 
 type RootModel struct {
-	CurrentView         string
-	CommandMode         *CommandModeModel
-	TasksView           *TasksModel
-	SessionsView        *SessionsModel
-	HelpView            *HelpModel
+	CurrentView          string
+	CommandMode          *CommandModeModel
+	TasksView            *TasksModel
+	SessionsView         *SessionsModel
+	HelpView             *HelpModel
 	LaunchAgentModalView *LaunchAgentModal
-	Width               int
-	Height              int
-	InCommandMode       bool
+	CopyFileModalView    *CopyFileModal
+	Width                int
+	Height               int
+	InCommandMode        bool
 }
 
 func NewRootModel() RootModel {
 	width, height := 80, 24 // Default size, will be updated by tea.WindowSizeMsg
 
 	return RootModel{
-		CurrentView:         ViewTasks,
-		CommandMode:         NewCommandMode(width, height),
-		TasksView:           NewTasksModel(width, height),
-		SessionsView:        NewSessionsModel(width, height),
-		HelpView:            NewHelpModel(width, height),
+		CurrentView:          ViewTasks,
+		CommandMode:          NewCommandMode(width, height),
+		TasksView:            NewTasksModel(width, height),
+		SessionsView:         NewSessionsModel(width, height),
+		HelpView:             NewHelpModel(width, height),
 		LaunchAgentModalView: NewLaunchAgentModal(width, height),
-		Width:               width,
-		Height:              height,
-		InCommandMode:       false,
+		CopyFileModalView:    NewCopyFileModal(width, height),
+		Width:                width,
+		Height:               height,
+		InCommandMode:        false,
 	}
 }
 
@@ -73,6 +82,8 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.HelpView.Height = msg.Height
 		m.LaunchAgentModalView.Width = msg.Width
 		m.LaunchAgentModalView.Height = msg.Height
+		m.CopyFileModalView.Width = msg.Width
+		m.CopyFileModalView.Height = msg.Height
 		return m, nil
 
 	case tea.KeyMsg:
@@ -162,11 +173,36 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.CurrentView = ViewModal
 				m.SessionsView.OpenModal = false
 			}
+			if m.SessionsView.OpenCopyFileModal {
+				// Open copy file modal
+				m.CopyFileModalView.SetSource(m.SessionsView.SelectedTask, m.SessionsView.Sessions[m.SessionsView.SelectedIndex])
+				m.CurrentView = ViewCopyFileModal
+				m.SessionsView.OpenCopyFileModal = false
+			}
 			return m, cmd
 
 		case ViewHelp:
 			m.HelpView, _ = m.HelpView.Update(msg)
 			return m, nil
+
+		case ViewCopyFileModal:
+			var cmd tea.Cmd
+			m.CopyFileModalView, cmd = m.CopyFileModalView.Update(msg)
+			if m.CopyFileModalView.Confirmed {
+				// Copy the file
+				newFileName := m.CopyFileModalView.Input
+				cmd = CopyFileCmd(m.CopyFileModalView.TaskName, m.CopyFileModalView.SourceFile, newFileName)
+				m.CurrentView = ViewSessions
+				m.CopyFileModalView.Confirmed = false
+				m.CopyFileModalView.Input = ""
+				return m, cmd
+			} else if m.CopyFileModalView.Cancelled {
+				// Cancel and go back to sessions view
+				m.CurrentView = ViewSessions
+				m.CopyFileModalView.Cancelled = false
+				m.CopyFileModalView.Input = ""
+			}
+			return m, cmd
 
 		case ViewModal:
 			var cmd tea.Cmd
@@ -203,6 +239,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case EditorFinishedMsg:
 		// Editor completed, just redraw
 		return m, nil
+
+	case FileCopiedMsg:
+		// Copy completed, reload the sessions list
+		m.SessionsView.LoadForTask(m.TasksView.Tasks[m.TasksView.SelectedIndex])
+		return m, nil
 	}
 
 	return m, nil
@@ -225,6 +266,8 @@ func (m RootModel) View() string {
 			content = m.SessionsView.View()
 		case ViewHelp:
 			content = m.HelpView.View()
+		case ViewCopyFileModal:
+			content = m.CopyFileModalView.View()
 		case ViewModal:
 			content = m.LaunchAgentModalView.View()
 		}
