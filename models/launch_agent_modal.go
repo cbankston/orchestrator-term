@@ -20,7 +20,7 @@ type LaunchAgentModal struct {
 	Width              int
 	Height             int
 	FormData           LaunchAgentFormData
-	Fields             []string // worktree-name, mode, repo, subagent
+	Fields             []string // repo, worktree-name, mode, subagent
 	SelectedFieldIndex int
 	ActiveModalType    string // "" for form, "repo", "mode", "subagent"
 
@@ -37,7 +37,7 @@ func NewLaunchAgentModal(width, height int) *LaunchAgentModal {
 	return &LaunchAgentModal{
 		Width:              width,
 		Height:             height,
-		Fields:             []string{"worktree-name", "mode", "repo", "subagent"},
+		Fields:             []string{"repo", "worktree-name", "mode", "subagent"},
 		SelectedFieldIndex: 0,
 		RepoModal:          NewSelectRepoModal(width, height),
 		ModeModal:          NewSelectModeModal(width, height),

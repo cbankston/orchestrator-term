@@ -175,10 +175,19 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.LaunchAgentModalView.SubagentModal.Subagents = subagents
 				m.LaunchAgentModalView.SubagentModal.Title = "Select Subagent"
 
-				m.LaunchAgentModalView.Title = fmt.Sprintf("Launch Agent for %s", m.SessionsView.Sessions[m.SessionsView.SelectedIndex])
+				// Generate default worktree name from task and session
+				task := m.SessionsView.SelectedTask
+				session := m.SessionsView.Sessions[m.SessionsView.SelectedIndex]
+				defaultWorktreeName := generateWorktreeName(task, session)
+
+				m.LaunchAgentModalView.Title = fmt.Sprintf("Launch Agent for %s", session)
 				m.LaunchAgentModalView.SelectedFieldIndex = 0
-				m.LaunchAgentModalView.WorktreeInput = ""
-				m.LaunchAgentModalView.FormData = LaunchAgentFormData{}
+				m.LaunchAgentModalView.WorktreeInput = defaultWorktreeName
+				m.LaunchAgentModalView.FormData = LaunchAgentFormData{
+					WorktreeName: defaultWorktreeName,
+					Mode:         "agent",
+					Subagent:     "agent-1",
+				}
 
 				m.CurrentView = ViewModal
 				m.SessionsView.OpenModal = false
@@ -375,4 +384,12 @@ func (m RootModel) LaunchAgentScript(session, worktree, mode, path, subagent str
 
 	// Run in background without waiting
 	return cmd.Start()
+}
+
+func generateWorktreeName(task, session string) string {
+	// Remove file extensions from task name
+	task = strings.TrimSuffix(task, ".md")
+	session = strings.TrimSuffix(session, ".yaml")
+	// Combine task and session names with a hyphen
+	return task + "-" + session
 }
