@@ -53,7 +53,7 @@ func LoadSessionsForTask(taskName string) []string {
 func LoadRepositories() []string {
 	var repos []string
 
-	repoPath := os.Getenv("REPO_PATH")
+	repoPath := GetRepoPath()
 	if repoPath == "" {
 		return repos
 	}
@@ -75,6 +75,10 @@ func LoadRepositories() []string {
 
 	sort.Strings(repos)
 	return repos
+}
+
+func GetRepoPath() string {
+	return os.Getenv("REPO_PATH")
 }
 
 func EditFileCmd(taskName, fileName string) tea.Cmd {

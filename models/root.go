@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -174,12 +175,24 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Check if form was submitted
 			selectedField := m.LaunchAgentModalView.getSelectedField()
 			if msg.String() == "enter" && selectedField == "ok" {
-				fmt.Printf("Launching agent with session=%s, worktree=%s, mode=%s, repo=%s, subagent=%s\n",
+				// Launch agent script in background
+				err := m.LaunchAgentScript(
 					m.SessionsView.Sessions[m.SessionsView.SelectedIndex],
 					m.LaunchAgentModalView.FormData.WorktreeName,
 					m.LaunchAgentModalView.FormData.Mode,
-					m.LaunchAgentModalView.FormData.Repo,
-					m.LaunchAgentModalView.FormData.Subagent)
+					fmt.Sprintf("%s/%s", GetRepoPath(), m.LaunchAgentModalView.FormData.Repo),
+					m.LaunchAgentModalView.FormData.Subagent,
+				)
+				if err != nil {
+					fmt.Printf("Error launching agent: %v\n", err)
+				} else {
+					fmt.Printf("Agent launched in background with session=%s, worktree=%s, mode=%s, repo=%s, subagent=%s\n",
+						m.SessionsView.Sessions[m.SessionsView.SelectedIndex],
+						m.LaunchAgentModalView.FormData.WorktreeName,
+						m.LaunchAgentModalView.FormData.Mode,
+						m.LaunchAgentModalView.FormData.Repo,
+						m.LaunchAgentModalView.FormData.Subagent)
+				}
 				m.CurrentView = ViewSessions
 			} else if msg.String() == "enter" && selectedField == "cancel" {
 				m.CurrentView = ViewSessions
@@ -269,4 +282,15 @@ func (m RootModel) processCommand(cmd string) RootModel {
 	}
 
 	return m
+}
+
+func (m RootModel) LaunchAgentScript(session, worktree, mode, path, subagent string) error {
+	// Build command to execute background script
+	cmd := exec.Command("bash", "-c", fmt.Sprintf(
+		"echo %q %q %q %q %q >> agent.log &",
+		session, worktree, mode, path, subagent,
+	))
+
+	// Run in background without waiting
+	return cmd.Start()
 }
