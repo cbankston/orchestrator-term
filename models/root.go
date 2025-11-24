@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -254,6 +255,7 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.String() == "enter" && selectedField == "ok" {
 				// Launch agent script in background
 				err := m.LaunchAgentScript(
+					m.SessionsView.SelectedTask,
 					m.SessionsView.Sessions[m.SessionsView.SelectedIndex],
 					m.LaunchAgentModalView.FormData.WorktreeName,
 					m.LaunchAgentModalView.FormData.Mode,
@@ -375,11 +377,30 @@ func (m RootModel) processCommand(cmd string) RootModel {
 	return m
 }
 
-func (m RootModel) LaunchAgentScript(session, worktree, mode, path, subagent string) error {
-	// Build command to execute background script
+func (m RootModel) LaunchAgentScript(task, session, worktree, mode, path, subagent string) error {
+	// Extract the original repo name from the path
+	// path format: /path/to/repo-name -> repo-name
+	repoName := filepath.Base(path)
+	
+	// Build the worktree directory structure
+	// <env.REPO_PATH>/worktrees/<original_repo>/<worktree>/
+	repoPath := GetRepoPath()
+	worktreeDir := filepath.Join(repoPath, "worktrees", repoName, worktree)
+	
+	// Read the session file contents for the prompt
+	prompt := ReadSessionFile(task, session)
+
+	launch_agent_command := fmt.Sprintf(
+		"code chat --mode=\"%s\" \"%s\" .",
+		mode, prompt,
+	)
+
+
+	// Build command to create git worktree and then execute the subagent script
+	// First create the worktree, then run the subagent in that worktree
 	cmd := exec.Command("bash", "-c", fmt.Sprintf(
-		"echo %q %q %q %q %q >> agent.log &",
-		session, worktree, mode, path, subagent,
+		"cd %q && mkdir -p %q && git worktree add %q && cd %q && %s",
+		path, worktreeDir, worktreeDir, worktreeDir, launch_agent_command,
 	))
 
 	// Run in background without waiting
